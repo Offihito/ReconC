@@ -1,10 +1,11 @@
 #include <stdio.h>
 
-int offi = 23;
+void print_hello();
+int add(int a, int b);
 
 int main() {
-
-  printf("Print 1 Argument:");
-  scanf("%d", offi);
-  printf("%d", offi);
+    print_hello();
+    int result = add(5, 3);
+    printf("Result: %d\n", result);
+    return 0;
 }

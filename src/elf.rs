@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::process::Command;
 use regex::Regex;
 
-pub fn get_string_map(binary_path: &str) -> HashMap<String, String> {
-    let mut string_map = HashMap::new();
+pub fn get_rodata_bytes(binary_path: &str) -> HashMap<u64, u8> {
+    let mut rodata_bytes = HashMap::new();
     
     let output = Command::new("objdump")
         .args(["-s", "-j", ".rodata", binary_path])
@@ -11,11 +11,9 @@ pub fn get_string_map(binary_path: &str) -> HashMap<String, String> {
 
     if let Ok(res) = output {
         let stdout = String::from_utf8_lossy(&res.stdout);
-        let mut rodata_bytes = HashMap::new();
         
         for line in stdout.lines() {
             if line.len() < 10 { continue; }
-            // objdump hex lines look like: " 2000 0100...  ...ascii..."
             let parts: Vec<&str> = line.split("  ").collect();
             if parts.is_empty() { continue; }
             let hex_part = parts[0];
@@ -36,7 +34,13 @@ pub fn get_string_map(binary_path: &str) -> HashMap<String, String> {
                 }
             }
         }
+    }
+    rodata_bytes
+}
 
+pub fn get_string_map(binary_path: &str) -> HashMap<String, String> {
+    let mut string_map = HashMap::new();
+    let rodata_bytes = get_rodata_bytes(binary_path);
         let mut sorted_addrs: Vec<u64> = rodata_bytes.keys().cloned().collect();
         sorted_addrs.sort();
         
@@ -69,7 +73,6 @@ pub fn get_string_map(binary_path: &str) -> HashMap<String, String> {
                 current_string_bytes.clear();
             } else {
                 current_string_bytes.push(byte);
-            }
         }
     }
     string_map
@@ -118,8 +121,10 @@ pub fn get_symbol_map(binary_path: &str) -> HashMap<String, HashMap<String, Stri
     full_map
 }
 
-pub fn get_globals(binary_path: &str) -> Vec<String> {
-    let mut globals_list = Vec::new();
+pub fn get_globals(binary_path: &str) -> HashMap<String, Vec<String>> {
+    let mut file_globals: HashMap<String, Vec<String>> = HashMap::new();
+    let mut current_file = "unknown.c".to_string();
+    let internal_files = ["crtbegin", "crtend", "crtstuff", "init", "fini", "interpose", "dl-", "elf-", "glibc-"];
 
     // Read .data section for initial values
     let mut data_bytes: HashMap<u64, Vec<u8>> = HashMap::new();
@@ -152,13 +157,26 @@ pub fn get_globals(binary_path: &str) -> Vec<String> {
 
     if let Ok(res) = output {
         let stdout = String::from_utf8_lossy(&res.stdout);
+        let mut last_valid_c_file = "unknown.c".to_string();
+
         for line in stdout.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 8 { continue; }
+            
+            if parts[3] == "FILE" {
+                let fname = parts[7].to_string();
+                current_file = fname.clone();
+                if (fname.ends_with(".c") || fname.ends_with(".cpp")) && 
+                   !internal_files.iter().any(|&internal| fname.contains(internal)) {
+                    last_valid_c_file = fname;
+                }
+                continue;
+            }
+
             if parts[3] != "OBJECT" { continue; }
             if parts[4] == "HIDDEN" { continue; }
-            if parts[4] != "GLOBAL" { continue; }
-
+            // GLOBAL or LOCAL is fine
+            
             let name = parts[7].split('@').next().unwrap_or("");
             let size_str = parts[2];
             let addr_str = parts[1];
@@ -172,8 +190,7 @@ pub fn get_globals(binary_path: &str) -> Vec<String> {
             };
             let addr = u64::from_str_radix(addr_str, 16).unwrap_or(0);
 
-            if size == 4 {
-                // Likely an int — read 4 bytes from .data as little-endian i32
+            let decl = if size == 4 {
                 let mut init_val = 0i32;
                 for byte_off in 0..4u64 {
                     if let Some(bytes) = data_bytes.get(&(addr + byte_off)) {
@@ -182,13 +199,17 @@ pub fn get_globals(binary_path: &str) -> Vec<String> {
                         }
                     }
                 }
-                globals_list.push(format!("int {} = {};", name, init_val));
+                format!("int {} = {};", name, init_val)
             } else {
-                globals_list.push(format!("char {}[{}] = \"\";", name, size));
-            }
+                format!("char {}[{}] = \"\";", name, size)
+            };
+
+            let bind = parts[4];
+            let file_to_assign = if bind == "GLOBAL" { last_valid_c_file.clone() } else { current_file.clone() };
+            file_globals.entry(file_to_assign).or_default().push(decl);
         }
     }
-    globals_list
+    file_globals
 }
 
 pub fn get_functions(lines: &[String]) -> Vec<String> {
