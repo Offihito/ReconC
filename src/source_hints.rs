@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::process::Command;
 use regex::Regex;
 use std::path::Path;
+use crate::makefile::get_sources_from_makefile;
 
 pub fn get_function_file_mapping(binary_path: &str) -> HashMap<String, String> {
     let mut mapping = HashMap::new();
@@ -108,7 +109,15 @@ pub fn get_source_hints(binary_path: &str) -> HashMap<String, Vec<String>> {
         }
     }
     
-    // 2. Fallback: check files in current directory with similar names
+    // 2. Try to find sources in Makefile
+    let makefile_sources = get_sources_from_makefile(binary_path);
+    for f in makefile_sources {
+        if !source_files.contains(&f) {
+            source_files.push(f);
+        }
+    }
+    
+    // 3. Fallback: check files in current directory with similar names
     if source_files.is_empty() {
         let base = Path::new(binary_path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let variants = vec![format!("{}.c", base), format!("{}.cpp", base), base.to_string()];

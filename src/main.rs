@@ -1,6 +1,7 @@
 mod elf;
 mod source_hints;
 mod decompiler;
+mod makefile;
 
 use clap::Parser;
 use crate::decompiler::decompile;

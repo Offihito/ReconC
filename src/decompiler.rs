@@ -1193,7 +1193,7 @@ pub fn decompile(binary_path: &str) -> String {
                                 "exit", "atoi", "atof", "abs", "system"];
             let time_funcs = ["time", "clock", "difftime", "mktime", "localtime", "gmtime"];
 
-            for file_name in file_order {
+            for file_name in &file_order {
                 final_code.push(format!("/* --- Source File: {} --- */", file_name));
                 
                 let mut f_needs_stdio = false;
@@ -1201,7 +1201,7 @@ pub fn decompile(binary_path: &str) -> String {
                 let mut f_needs_time = false;
                 
                 // 1. Identify needed headers for this specific file
-                if let Some(fns) = grouped_funcs.get(&file_name) {
+                if let Some(fns) = grouped_funcs.get(file_name) {
                     for fn_name in fns {
                         let mut in_f = false;
                         for line in &lines {
@@ -1234,7 +1234,7 @@ pub fn decompile(binary_path: &str) -> String {
                 if f_needs_stdio || f_needs_stdlib || f_needs_time { final_code.push("".to_string()); }
 
                 // 2. Add globals associated with this file
-                if let Some(f_globals) = globals.get(&file_name) {
+                if let Some(f_globals) = globals.get(file_name) {
                     for g in f_globals {
                         final_code.push(g.clone());
                     }
@@ -1244,7 +1244,7 @@ pub fn decompile(binary_path: &str) -> String {
                 }
 
                 // 3. Decompile functions for this file
-                if let Some(fns) = grouped_funcs.get(&file_name) {
+                if let Some(fns) = grouped_funcs.get(file_name) {
                     for fn_name in fns {
                         let empty_map = HashMap::new();
                         let symbol_map = symbol_map_full.get(fn_name).unwrap_or(&empty_map);
@@ -1264,6 +1264,32 @@ pub fn decompile(binary_path: &str) -> String {
                     }
                 }
             }
+
+            // 4. Generate reconstructed Makefile
+            if !file_order.is_empty() {
+                final_code.push("".to_string());
+                final_code.push("/* --- Reconstructed Makefile --- */".to_string());
+                let binary_name = std::path::Path::new(binary_path).file_name().and_then(|s| s.to_str()).unwrap_or("target");
+                let c_files: Vec<String> = file_order.iter()
+                    .filter(|f| (f.ends_with(".c") || f.ends_with(".cpp")) && *f != "unknown.c")
+                    .cloned()
+                    .collect();
+                
+                let target_sources = if c_files.is_empty() { "main.c".to_string() } else { c_files.join(" ") };
+                
+                final_code.push(format!("TARGET = {}", binary_name));
+                final_code.push(format!("SOURCES = {}", target_sources));
+                final_code.push("OBJS = $(SOURCES:.c=.o)".to_string());
+                final_code.push("".to_string());
+                final_code.push("all: $(TARGET)".to_string());
+                final_code.push("".to_string());
+                final_code.push("$(TARGET): $(SOURCES)".to_string());
+                final_code.push("\tgcc -g -o $(TARGET) $(SOURCES)".to_string());
+                final_code.push("".to_string());
+                final_code.push("clean:".to_string());
+                final_code.push("\trm -f $(TARGET) $(OBJS)".to_string());
+            }
+
             final_code.join("\n")
         }
         Err(e) => format!("Error running objdump: {}", e),

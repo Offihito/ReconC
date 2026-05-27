@@ -1,5 +1,11 @@
-all:
-	gcc -g -o multi_test main.c utils.c
+TARGET = multi_test
+SOURCES = main.c utils.c
+OBJS = $(SOURCES:.c=.o)
+
+all: $(TARGET)
+
+$(TARGET): $(SOURCES)
+	gcc -g -o $(TARGET) $(SOURCES)
 
 clean:
-	rm -f multi_test
+	rm -f $(TARGET) $(OBJS)
